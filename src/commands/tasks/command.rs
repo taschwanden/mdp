@@ -37,6 +37,8 @@ where
 struct Task<'a> {
     content: Vec<Token<'a>>,
     status: TaskStatus,
+    /// Text of the H1 heading the task is located under.
+    heading: Option<String>,
 }
 
 impl<'a> Task<'a> {
@@ -71,26 +73,27 @@ impl<'a> Task<'a> {
     }
 }
 
-impl<'a> From<&Task<'a>> for Token<'a> {
-    fn from(value: &Task<'a>) -> Self {
-        Token::Task {
-            content: value.content.clone(),
-            status: value.status.clone(),
+fn tasks_from_tokens(tokens: Vec<Token>) -> Vec<Task> {
+    let mut tasks = vec![];
+    let mut current_heading: Option<String> = None;
+
+    for token in tokens {
+        match token {
+            Token::HeadingH1(content) => {
+                // Trimming also removes the `\r` left over from CRLF line endings.
+                let heading = tokens_as_string(&content).trim().to_owned();
+                current_heading = Some(heading).filter(|h| !h.is_empty());
+            }
+            Token::Task { content, status } => tasks.push(Task {
+                content,
+                status,
+                heading: current_heading.clone(),
+            }),
+            _ => {}
         }
     }
-}
 
-fn tasks_from_tokens(tokens: Vec<Token>) -> Vec<Task> {
-    tokens
-        .iter()
-        .filter_map(|t| match t {
-            Token::Task { content, status } => Some(Task {
-                content: content.to_owned(),
-                status: status.to_owned(),
-            }),
-            _ => None,
-        })
-        .collect()
+    tasks
 }
 
 fn filter_tasks(tasks: Vec<Task>, filter: TaskFilterType) -> Vec<Task> {
@@ -119,6 +122,65 @@ fn order_tasks(tasks: Vec<Task>, ordering: TaskOrderingCriterion) -> Vec<Task> {
 fn tasks_as_strings(tasks: Vec<Task>) -> Vec<String> {
     tasks
         .iter()
-        .map(|t| Token::from(t).to_markdown_string())
+        .map(|t| {
+            let content = tokens_as_string(&t.content);
+            match &t.heading {
+                Some(heading) => format!("{}: [{}] {}", t.status, heading, content),
+                None => format!("{}: {}", t.status, content),
+            }
+        })
         .collect()
+}
+
+fn tokens_as_string(tokens: &[Token]) -> String {
+    tokens.iter().map(|t| t.to_markdown_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+    use test_case::test_case;
+
+    use super::*;
+    use crate::markdown::MDPMarkdownTokenizer;
+
+    fn task_strings(markdown: &str) -> Vec<String> {
+        let tokens = MDPMarkdownTokenizer {}.tokenize(markdown).unwrap();
+        tasks_as_strings(tasks_from_tokens(tokens))
+    }
+
+    #[test_case("TODO"; "todo")]
+    #[test_case("TODO UNTIL 2023-10-10"; "todo until")]
+    #[test_case("DOING"; "doing")]
+    #[test_case("REVIEW"; "review")]
+    #[test_case("DONE"; "done")]
+    fn test_heading_is_shown_for_all_task_types(status: &str) {
+        let markdown = format!("# 2022-11-03\n\n{}: Clean room", status);
+        assert_eq!(
+            task_strings(&markdown),
+            vec![format!("{}: [2022-11-03] Clean room", status)]
+        );
+    }
+
+    #[test]
+    fn test_tasks_get_the_h1_they_are_located_under() {
+        let markdown = "# 2022-11-02\n\n## Home\n\nDONE: a\n\n# 2022-11-03\n\nTODO: b";
+        assert_eq!(
+            task_strings(markdown),
+            vec!["DONE: [2022-11-02] a", "TODO: [2022-11-03] b"]
+        );
+    }
+
+    #[test]
+    fn test_task_without_h1_has_no_heading() {
+        assert_eq!(task_strings("## Home\n\nTODO: a"), vec!["TODO: a"]);
+    }
+
+    #[test]
+    fn test_crlf_heading_is_trimmed() {
+        assert_eq!(
+            task_strings("# 2022-11-03\r\n\r\nTODO: a"),
+            vec!["TODO: [2022-11-03] a"]
+        );
+    }
 }
