@@ -91,7 +91,7 @@ ORDERING: date
 
 ```
 $ mdp tasks -i mdp_example_file1.md
-TODO: Inform roger about the state of the project
+TODO: [2022-11-03] Inform roger about the state of the project
 ```
 
 ### Show token tree

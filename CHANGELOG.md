@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Show the H1 heading (e.g. the date) a task is located under in the output of
+  the `tasks` command: `TODO: [2022-11-03] Clean room`
+
 ## 2024-05-13: Version 0.2.0
 
 Added several features/improvements:
